@@ -7,6 +7,155 @@ cover: "cover.jpg"
 imageRoot: "/images/academic/XL-Cap"
 ---
 
+## 三种模型的结构对照
+
+记录于 **2026-11-07**。这里的原版指 **N4 Attention128 层级模型**，GPU1 和 GPU2 是在它之上移植同学局部融合模块的两个实验。三版都采用自己的 Block → Bar → Net 编码主干，隐藏维度为128。
+
+**读图约定：蓝色是原有编码与读出，黄色是新增物理信息，绿色是移植或新增的融合模块，紫色是电容预测。** 箭头表示信息流，图中的维度是每个节点、块对或线网对的特征宽度，省略批量维度。窄屏可横向滑动图表查看。
+
+| 对象 | 在本模型中的含义 |
+|---|---|
+| Block | N4 切分后的细小金属块 |
+| Bar | 小块所属的原始金属块或条段 |
+| Net | 由金属块组成的线网 |
+| 读出 | 从节点和关系表示中整理出预测电容所需的特征 |
+| token | 一对局部金属块的特征向量，可以理解为一张描述卡片 |
+
+### 原版：自己的多尺度读出
+
+原模型从四个入口读取信息：**Net 节点对、细粒度块对汇聚、Bar 对汇聚、Net 对关系**。每组用均值与绝对差构造256维对称特征，拼接为1024维。细粒度和 Bar 的汇聚使用 mean / max / sum，再经小型神经网络映射。
+
+<Mermaid
+  caption="原版 Attention128：三个尺度的编码结果通过四条读出路径进入同一个预测头。"
+  code={`
+%%{init: {"themeVariables": {"fontSize": "14px"}, "flowchart": {"nodeSpacing": 18, "rankSpacing": 32, "padding": 10, "wrappingWidth": 200}}}%%
+flowchart TB
+    IN["原输入：节点18维、关系几何9维"] --> B["Block Attention ×4 · 128维"]
+    B --> BAR["工艺交互 ×2 + Bar Attention ×4"]
+    STACK["工艺堆栈输入"] --> BAR
+    BAR --> NET["Net Attention ×4 · 128维"]
+    B --> F["细粒度关系汇聚"]
+    BAR --> R["Bar 关系汇聚"]
+    NET --> N["两条 Net 的节点表示"]
+    NET --> Q["Net 对关系 + 端点注入"]
+    F --> Z["四组对称特征 · 256 ×4 = 1024维"]
+    R --> Z
+    N --> Z
+    Q --> Z
+    Z --> H["RMSNorm → Linear 1024→256"]
+    H --> G["分为 gate / up 各128维 → SwiGLU"]
+    G --> O["Linear 128→1 → scale × Softplus"]
+    O --> C["耦合电容 Cᵢⱼ · fF"]
+    classDef own fill:#edf4ff,stroke:#638ec5,color:#173c68;
+    classDef output fill:#f2edff,stroke:#9981cb,color:#49356e;
+    class IN,B,BAR,STACK,NET,F,R,N,Q,Z own;
+    class H,G,O,C output;
+  `}
+/>
+
+**SwiGLU** 是一种门控激活：将256维分成两个128维向量，用一半调节另一半的信息通过量。**Softplus** 将最终输出转换为正值，原版还保留了由训练数据确定的电容尺度 `scale`。
+
+### GPU1：换成作者的局部融合读出
+
+保留原来的层级编码与工艺交互，将末端换成同学的局部融合和预测头。新增支路同时读取**局部物理描述、对应端点的学习表示、当前 Net 对的上下文**。
+
+<Mermaid
+  caption="GPU1：保留自己的编码器，使用作者局部摘要与706维预测头。细粒度、Bar 和 Net 对关系的原直接读出不再接入末端。"
+  code={`
+%%{init: {"themeVariables": {"fontSize": "14px"}, "flowchart": {"nodeSpacing": 18, "rankSpacing": 32, "padding": 10, "wrappingWidth": 200}}}%%
+flowchart TB
+    IN["原输入与传播图保持不变"] --> B["Block Attention ×4 · 128维"]
+    B --> BAR["工艺交互 ×2 + Bar Attention ×4"]
+    BAR --> NET["Net Attention ×4 · 128维"]
+    B --> ALIGN["N4 状态按体积汇聚到原始金属块"]
+    NET --> PAIR["Net 对：sum / absdiff / product · 384维"]
+    RAW["原始几何与介质信息"] --> TOK["物理 Top32 块对 · 每条37维 token"]
+    RAW --> PHY["线网对物理上下文 · 194维"]
+    PAIR --> QUERY["查询上下文 · 384 +194 = 578维"]
+    PHY --> QUERY
+    TOK --> LOCAL["端点对齐 + 有界余弦 QK 池化 · 局部128维"]
+    ALIGN --> LOCAL
+    QUERY --> LOCAL
+    PAIR --> CAT["拼接：384 +194 +128 = 706维"]
+    PHY --> CAT
+    LOCAL --> CAT
+    CAT --> HEAD["作者预测头 · 706→128→128→1"]
+    HEAD --> OUT["Softplus → Cᵢⱼ · fF"]
+    classDef own fill:#edf4ff,stroke:#638ec5,color:#173c68;
+    classDef physics fill:#fff5db,stroke:#c79736,color:#65470c;
+    classDef fusion fill:#e6f7ef,stroke:#4c9e7c,color:#19533c;
+    classDef output fill:#f2edff,stroke:#9981cb,color:#49356e;
+    class IN,B,BAR,NET own;
+    class RAW,TOK,PHY physics;
+    class ALIGN,PAIR,QUERY,LOCAL,CAT fusion;
+    class HEAD,OUT output;
+  `}
+/>
+
+图中省略了各尺度的归一化、端点注入和关系融合细节。GPU1 的 Bar 与工艺信息仍会经过编码器影响 Net 表示，但原来的细粒度汇聚、Bar 汇聚和 Net 对关系不再直接送入最终预测头。其输出直接采用 Softplus，不使用原版的 `coupling_scale`。
+
+**局部融合具体做什么？** 例如两条线网各有10个原始金属块，就有100种跨线网块对组合。先按同学的几何与介质评分选出最多32对，为每对构造37维描述，再把它们各自真实端点的学习表示注入其中。查询上下文决定这些局部关系应如何加权，最后汇聚成128维摘要。Q/K 可以理解为“当前线网对想找什么”与“每条局部关系能提供什么”，这里用带有界尺度的余弦相似度打分。
+
+### GPU2：保留多尺度，再接入局部融合
+
+原1024维读出与原预测头全部保留。另一条支路采用与 GPU1 相同的局部融合，将**194维物理上下文与128维局部摘要**拼成322维，独立归一化并映射为256维，在原预测头的 gate / up 分拆之前相加。
+
+<Mermaid
+  caption="GPU2：完整保留自己的多尺度入口，新支路在预测头内部补充信息。两路在256维特征上相加，共同输出一个电容值。"
+  code={`
+%%{init: {"themeVariables": {"fontSize": "14px"}, "flowchart": {"nodeSpacing": 18, "rankSpacing": 32, "padding": 10, "wrappingWidth": 200}}}%%
+flowchart TB
+    IN["原输入与传播图保持不变"] --> B["Block Attention ×4 · 128维"]
+    B --> BAR["工艺交互 ×2 + Bar Attention ×4"]
+    BAR --> NET["Net Attention ×4 · 128维"]
+    B --> OLD["原四组读出全部保留 · 拼接1024维"]
+    BAR --> OLD
+    NET --> OLD
+    B --> LOCAL["同 GPU1：端点体积对齐 + Top32 QK 池化"]
+    NET --> LOCAL
+    RAW["新增几何与介质信息"] --> TOK["物理 Top32 · 每条37维 token"]
+    RAW --> PHY["194维物理上下文"]
+    TOK --> LOCAL
+    PHY --> LOCAL
+    LOCAL --> L["局部摘要 · 128维"]
+    OLD --> BASE["原 RMSNorm + Linear 1024→256"]
+    PHY --> EXTRA["拼接物理194 + 局部128 = 322维"]
+    L --> EXTRA
+    EXTRA --> ADAPT["独立 RMSNorm + 零初始化 Linear 322→256"]
+    BASE --> ADD(("相加"))
+    ADAPT --> ADD
+    ADD --> GATE["原 gate / up 各128维 → SwiGLU"]
+    GATE --> OUT["原 Linear 128→1 → scale × Softplus"]
+    OUT --> C["耦合电容 Cᵢⱼ · fF"]
+    classDef own fill:#edf4ff,stroke:#638ec5,color:#173c68;
+    classDef physics fill:#fff5db,stroke:#c79736,color:#65470c;
+    classDef fusion fill:#e6f7ef,stroke:#4c9e7c,color:#19533c;
+    classDef output fill:#f2edff,stroke:#9981cb,color:#49356e;
+    class IN,B,BAR,NET,OLD,BASE own;
+    class RAW,TOK,PHY physics;
+    class LOCAL,L,EXTRA,ADAPT,ADD fusion;
+    class GATE,OUT,C output;
+  `}
+/>
+
+**零初始化**表示新增映射的权重开始时全为0，所以新增支路初始贡献为0，预测与同种子原模型的初始预测一致。第一次更新先改变这个映射，随后局部支路获得梯度并共同训练。三版都是从头训练，没有加载旧模型的训练权重。
+
+### 改动边界与已完成结果
+
+两组新增实验均保留18维节点输入、N4 切分、Pair16 传播关系和 Net Top32 候选。**读出端新增了物理输入，因此不能称为全部输入不变。** 新增的194维由22维几何、162维物理统计与10维非相邻层路径摘要组成，37维 token 包含局部几何、屏蔽和介质路径描述，均由几何与工艺数据构造。
+
+原 **Net Top32** 用于选线网邻居，新增 **物理 Top32** 用于在一对已选线网内部挑金属块对，两者含义不同。物理评分是筛选代理量，不代表真实电容贡献。所有本模型候选线网对都有这些特征，不按标签是否存在筛选。两组没有引入同学的几何 GNO 或材料 GNO 编码器，只监督耦合电容。
+
+下表以**原结构＋同样作者耦合 loss**为对照，种子均为 `20261018`，数据划分、学习率、逻辑 batch 与验证集选模规则一致。超限指相对误差大于10%，Test / Ibex 分母分别为365,511 / 183,679个真实耦合标签对，包含未覆盖标签。
+
+| 结构 | 参数量 | Test 平均相对误差 | Test 超限 | Ibex 平均相对误差 | Ibex 超限 |
+|---|---:|---:|---:|---:|---:|
+| 原1024维多尺度读出 | 2,854,273 | 6.7284% | 19.0268% | 7.3444% | 21.7167% |
+| GPU1：作者融合读出 | 2,727,682 | 6.2559% | 16.9092% | 6.8841% | 19.8226% |
+| GPU2：保留多尺度＋局部融合 | 3,131,460 | 5.6880% | 13.9845% | 6.2899% | 16.5288% |
+
+这次单种子结果支持“保留自己的多尺度表示，再接入局部物理信息”的方向。GPU2 相对 GPU1 同时改变了读出路径、归一化、初始化和参数量，结果不能单独归因于某一条信息路径，也还不能证明这是普遍最优结构。
+
 ## 样本俯视图
 
 把本地 `sample.json` 拖进下方窗口，即可查看版图的 2D 俯视图和底部的完整麦克斯韦电容矩阵。同一图层使用相同颜色，可以切换图层、滚轮缩放、拖动平移，悬停或单击查看导体信息。也支持只有几何信息的 `layout.json`，文件在浏览器本地读取。

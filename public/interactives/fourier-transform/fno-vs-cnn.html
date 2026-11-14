@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FNO 与普通 CNN 的区别：局部离散核 vs 全局连续核</title>
+  <link rel="stylesheet" href="./common.css">
+  <style>
+    .top-controls {
+      display: grid;
+      grid-template-columns: auto minmax(160px, 1fr) minmax(150px, 220px);
+      gap: 12px 18px;
+      align-items: end;
+      margin-top: 12px;
+    }
+    .n-group label {
+      display: block;
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    .compare-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .badge-warn {
+      background: color-mix(in srgb, var(--c2) 15%, var(--panel));
+      color: var(--c2);
+    }
+    .badge-ok {
+      background: var(--soft);
+      color: var(--accent);
+    }
+    .summary-strip {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    @media (max-width: 720px) {
+      .top-controls { grid-template-columns: 1fr; }
+      .summary-strip { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <p class="eyebrow">CONV KERNEL IN SPACE · CNN VS FNO</p>
+  <h1>同一区间 [0, 1) 加密采样时：CNN 绑定像素格，FNO 绑定连续全局波</h1>
+  <p class="intro">切换下方采样点数 <span class="mono">N</span> 或拖动目标位置 <span class="mono">x<sub>m</sub></span>，观察计算该点输出时，两类算子在原空间看到的权重范围怎样变化。</p>
+
+  <div class="card top-controls">
+    <div class="n-group">
+      <label>区间 [0, 1) 上的采样点数 N（网格粗细）</label>
+      <div class="btns" role="group" aria-label="采样点数 N">
+        <button type="button" data-n="16" class="primary" aria-pressed="true">N = 16（粗网格）</button>
+        <button type="button" data-n="32" aria-pressed="false">N = 32</button>
+        <button type="button" data-n="64" aria-pressed="false">N = 64（细网格）</button>
+      </div>
+    </div>
+
+    <div class="control">
+      <label for="pos">观察输出位置 x<sub>m</sub> <b id="lbl-pos">0.50</b></label>
+      <input id="pos" type="range" min="0" max="15" step="1" value="8">
+    </div>
+
+    <div class="control">
+      <label for="kmax">FNO 保留最高频率 k<sub>max</sub> <b id="lbl-kmax">3</b></label>
+      <input id="kmax" type="range" min="1" max="4" step="1" value="3">
+    </div>
+  </div>
+
+  <div class="compare-grid">
+    <div class="card">
+      <h3>
+        <span>① 普通一维 CNN（固定 3 格卷积核）</span>
+        <span class="badge badge-warn" id="cnn-rf">物理感受野：3/16 = 18.8%</span>
+      </h3>
+      <canvas id="cv-cnn" role="img" aria-label="普通 CNN 在区间 0 到 1 上的局部离散卷积核权重"></canvas>
+      <div class="legend" style="margin-top:6px">
+        <span><i style="background:var(--c4)"></i>目标位置 x<sub>m</sub></span>
+        <span><i style="background:var(--c2)"></i>仅相邻 3 个采样格非零</span>
+        <span><i style="background:var(--muted)"></i>其余位置权重全为 0（看不见远处）</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>
+        <span>② FNO 频域分支（R<sub>k</sub> 逆变换回原空间的等效卷积核 κ(x<sub>m</sub> − x<sub>n</sub>)）</span>
+        <span class="badge badge-ok" id="fno-rf">物理感受野：全域 100%（随 N 不变）</span>
+      </h3>
+      <canvas id="cv-fno" role="img" aria-label="FNO 频域权重逆变换回原空间后的全局连续卷积核"></canvas>
+      <div class="legend" style="margin-top:6px">
+        <span><i style="background:var(--c4)"></i>目标位置 x<sub>m</sub></span>
+        <span><i style="background:var(--c1)"></i>连续全局核函数 κ(x<sub>m</sub> − x)</span>
+        <span><i style="background:var(--c3)"></i>当前网格 N 下的采样权重（始终落在同一条物理曲线上）</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="summary-strip">
+    <p class="note">
+      <b>CNN 的局限：</b>参数绑在“相邻几个数组下标”上。单层只能看局部；当采样从 <span class="mono">N=16</span> 加密到 <span class="mono">N=64</span> 时，同样的 3 格核在真实物理空间里缩水成原来的 <b>1/4</b>。
+    </p>
+    <p class="note">
+      <b>FNO 的本质：</b>参数 <span class="mono">R<sub>k</sub></span> 绑在“横跨全区间的低频正余弦基函数”上。逆变换回空间就是一把<b>铺满全域的光滑大卷积核</b>，既能单层看穿全局，加密网格时物理核形状也完全不变。
+    </p>
+  </div>
+</main>
+<script type="module" src="./fno-vs-cnn.js"></script>
+</body>
+</html>
