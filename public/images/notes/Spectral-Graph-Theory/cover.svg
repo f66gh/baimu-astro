@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+<svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	 width="612px" height="288px" viewBox="0 0 612 288" enable-background="new 0 0 612 288" xml:space="preserve">
+<polygon fill="none" stroke="#231F20" stroke-width="2" stroke-miterlimit="10" points="270,18 162,90 90,54 "/>
+<polyline fill="none" stroke="#231F20" stroke-width="2" stroke-miterlimit="10" points="126,180 18,270 198,225 126,180 162,90 "/>
+<polyline fill="none" stroke="#231F20" stroke-width="2" stroke-miterlimit="10" points="18,270 270,270 198,225 270,18 18,17.999
+	90,54 18,270 18,17.999 "/>
+<line fill="none" stroke="#231F20" stroke-width="2" stroke-miterlimit="10" x1="270" y1="270" x2="270" y2="18"/>
+<polygon fill="none" stroke="#231F20" stroke-width="2" stroke-miterlimit="10" points="594,18 531,108 432,81 "/>
+<polygon fill="none" stroke="#231F20" stroke-width="2" stroke-miterlimit="10" points="504,207 405,180 342,270 "/>
+<polyline fill="none" stroke="#231F20" stroke-width="2" stroke-miterlimit="10" points="531,108 504,207 594,270 594,18 342,18 "/>
+<polyline fill="none" stroke="#231F20" stroke-width="2" stroke-miterlimit="10" points="405,180 432,81 342,18 342,270 594,270 "/>
+<line fill="none" stroke="#231F20" stroke-width="2" stroke-miterlimit="10" x1="432" y1="81" x2="504" y2="207"/>
+<circle fill="#0081CD" stroke="#231F20" stroke-miterlimit="10" cx="18" cy="17.999" r="9"/>
+<circle fill="#0081CD" stroke="#231F20" stroke-miterlimit="10" cx="90" cy="54" r="9"/>
+<circle fill="#0081CD" stroke="#231F20" stroke-miterlimit="10" cx="162" cy="90" r="9"/>
+<circle fill="#0081CD" stroke="#231F20" stroke-miterlimit="10" cx="270" cy="18" r="9"/>
+<circle fill="#0081CD" stroke="#231F20" stroke-miterlimit="10" cx="198" cy="225" r="9"/>
+<circle fill="#0081CD" stroke="#231F20" stroke-miterlimit="10" cx="126" cy="180" r="9"/>
+<circle fill="#0081CD" stroke="#231F20" stroke-miterlimit="10" cx="18" cy="270" r="9"/>
+<circle fill="#0081CD" stroke="#231F20" stroke-miterlimit="10" cx="270" cy="270" r="9"/>
+<circle fill="#0081CD" stroke="#231F20" stroke-miterlimit="10" cx="342" cy="17.999" r="9"/>
+<circle fill="#0081CD" stroke="#231F20" stroke-miterlimit="10" cx="432" cy="81" r="9"/>
+<circle fill="#0081CD" stroke="#231F20" stroke-miterlimit="10" cx="531" cy="108" r="9"/>
+<circle fill="#0081CD" stroke="#231F20" stroke-miterlimit="10" cx="594" cy="18" r="9"/>
+<circle fill="#0081CD" stroke="#231F20" stroke-miterlimit="10" cx="504" cy="207" r="9"/>
+<circle fill="#0081CD" stroke="#231F20" stroke-miterlimit="10" cx="405" cy="180" r="9"/>
+<circle fill="#0081CD" stroke="#231F20" stroke-miterlimit="10" cx="342" cy="270" r="9"/>
+<circle fill="#0081CD" stroke="#231F20" stroke-miterlimit="10" cx="594" cy="270" r="9"/>
+</svg>
